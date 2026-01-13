@@ -3,9 +3,8 @@ from glob import glob
 from pathlib import Path
 from ui_mainwindow import Ui_MainWindow
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QSlider, QListWidget
+from PySide6.QtWidgets import QApplication, QMainWindow, QSlider
 from PySide6.QtCore import Qt
-#QFileDialog, QLabel, QDialog
 import pyqtgraph as pg
 import numpy as np
 import torch
@@ -23,11 +22,7 @@ base_myocyte = torch.load("data/miocyt_tt_1000_epi_250Hz.pt", weights_only=True)
 
 latent_dim = 8
 features = 16
-fn = f"checkpoints/vae_z{latent_dim}_f{features}_combo_decor_kl001.pth"
-model = vae.VAE(latent_dim, features).to(device)
-model.load_state_dict(torch.load(fn, map_location=device, weights_only=True))
-model.eval()
-
+model = None
 
 class MainWindow(QMainWindow, Ui_MainWindow):
 
@@ -45,9 +40,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         self.myocyteView.enableAutoRange(axis='x', enable=False)
         self.myocyteView.setRange(yRange=(0, 1.1), xRange=(0, 250))
 
-
         self.pushButton.clicked.connect(self.encodeBase)
         self.pushButton_2.clicked.connect(self.randomize)
+        
+        self.sliders = []
 
         vae_fnames = sorted(glob("checkpoints/vae*.pth"))
         if len(vae_fnames) > 0:
@@ -56,24 +52,66 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             )
             self.comboBox.setCurrentIndex(0)      
             self.comboBox.currentIndexChanged.connect(
-                self.load_activation_model
+                self.load_vae
             )
-            self.load_activation_model()  
+            self.load_vae()
+        else:
+            self.setup_sliders(latent_dim)
 
+        self.encodeBase()
+
+    def setup_sliders(self, num_sliders):
+        """Create or recreate sliders for the given number of latent dimensions."""
+        # Clear existing sliders
+        for slider in self.sliders:
+            self.slidersLayout.removeWidget(slider)
+            slider.deleteLater()
         self.sliders = []
-
-        for i in range(latent_dim):
+        
+        # Create new sliders
+        for i in range(num_sliders):
             slider = QSlider(Qt.Vertical)
             slider.setRange(-300, 300)
             slider.valueChanged.connect(self.sliderChanged)
             self.slidersLayout.addWidget(slider)
             self.sliders.append(slider)
 
+    def load_vae(self):
+        global model, latent_dim, features
+        
+        # Get selected model filename
+        model_name = self.comboBox.currentText()
+        fn = f"checkpoints/{model_name}.pth"
+        
+        # Parse latent_dim and features from filename (e.g., "vae_z8_f16_combo_decor_kl001")
+        parts = model_name.split('_')
+        new_latent_dim = None
+        new_features = None
+        
+        for part in parts:
+            if part.startswith('z') and part[1:].isdigit():
+                new_latent_dim = int(part[1:])
+            elif part.startswith('f') and part[1:].isdigit():
+                new_features = int(part[1:])
+        
+        if new_latent_dim is None or new_features is None:
+            print(f"Could not parse latent_dim and features from {model_name}")
+            return
+        
+        # If dimensions changed, rebuild sliders
+        if new_latent_dim != latent_dim:
+            self.setup_sliders(new_latent_dim)
+            latent_dim = new_latent_dim
+        
+        features = new_features
+        
+        # Load model with new architecture
+        model = vae.VAE(latent_dim, features).to(device)
+        model.load_state_dict(torch.load(fn, map_location=device, weights_only=True))
+        model.eval()
+        
+        # Encode base myocyte with new model
         self.encodeBase()
-
-
-    def load_activation_model(self):
-        pass
 
     def sliderChanged(self):
         z = torch.zeros(1, latent_dim).to(device)
