@@ -45,11 +45,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         
         self.sliders = []
 
-        vae_fnames = sorted(glob("checkpoints/vae*.pth"))
+        vae_fnames = sorted(glob("checkpoints/vae*.pth") + glob("checkpoints/vae*.pt"))
         if len(vae_fnames) > 0:
-            self.comboBox.addItems(
-                [f"{Path(m).stem}" for m in vae_fnames]
-            )
+            self.comboBox.addItems([Path(m).name for m in vae_fnames])
             self.comboBox.setCurrentIndex(0)      
             self.comboBox.currentIndexChanged.connect(
                 self.load_vae
@@ -58,7 +56,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         else:
             self.setup_sliders(latent_dim)
 
-        self.encodeBase()
+        if model is not None:
+            self.encodeBase()
 
     def setup_sliders(self, num_sliders):
         """Create or recreate sliders for the given number of latent dimensions."""
@@ -80,8 +79,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
         global model, latent_dim, features
         
         # Get selected model filename
-        model_name = self.comboBox.currentText()
-        fn = f"checkpoints/{model_name}.pth"
+        fn = f"checkpoints/{self.comboBox.currentText()}"
+        model_name = Path(fn).stem
         
         # Parse latent_dim and features from filename (e.g., "vae_z8_f16_combo_decor_kl001")
         parts = model_name.split('_')
@@ -99,9 +98,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             return
         
         # If dimensions changed, rebuild sliders
-        if new_latent_dim != latent_dim:
+        if new_latent_dim != latent_dim or len(self.sliders) != new_latent_dim:
             self.setup_sliders(new_latent_dim)
-            latent_dim = new_latent_dim
+        latent_dim = new_latent_dim
         
         features = new_features
         
